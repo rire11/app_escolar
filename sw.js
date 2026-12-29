@@ -1,4 +1,4 @@
-const CACHE_NAME = 'app-escolar-pwa-v2';
+const CACHE_NAME = 'app-escolar-pwa-v3';
 const ARCHIVOS_CACHE = [
   './',
   './index.html',

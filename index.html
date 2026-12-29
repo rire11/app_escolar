@@ -3058,10 +3058,42 @@
             return await resp.json();
         }
 
+        const NUBE_VERSION_KEY = 'app_escolar_nube_version';
+
+        function leerVersionNube() {
+            try { return localStorage.getItem(NUBE_VERSION_KEY) || ''; } catch (e) { return ''; }
+        }
+
+        function guardarVersionNube(version) {
+            try { if (version) localStorage.setItem(NUBE_VERSION_KEY, version); } catch (e) { /* sin almacenamiento */ }
+        }
+
+        function mostrarConflictoNube(creds, data) {
+            const r = data.resumen || {};
+            document.getElementById('modal-nube-cuerpo').innerHTML = `
+                <div class="bg-zinc-950 border border-zinc-700 rounded-2xl p-4 space-y-2">
+                    <p class="text-zinc-100 font-semibold">Drive tiene cambios que este dispositivo no ha bajado</p>
+                    <p class="text-xs text-zinc-200">En Drive: Materias: <strong>${Number(r.materias) || 0}</strong> · Tareas: <strong>${Number(r.tareas) || 0}</strong> · Calificaciones: <strong>${Number(r.calificaciones) || 0}</strong></p>
+                    <p class="text-zinc-400 leading-relaxed">No se ha cambiado nada. Si reemplazas, lo de Drive se guarda antes en la carpeta de respaldos. Si cancelas, puedes bajar los datos (eso reemplaza lo de este dispositivo).</p>
+                </div>
+            `;
+            document.getElementById('modal-nube-acciones').innerHTML = `
+                <button type="button" id="nube-cancelar" class="flex-1 py-2.5 rounded-xl bg-zinc-100 text-zinc-950 text-xs font-bold">Cancelar</button>
+                <button type="button" id="nube-forzar" class="flex-1 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-semibold">Reemplazar Drive</button>
+            `;
+            document.getElementById('nube-cancelar').onclick = () => renderInicioNube('');
+            document.getElementById('nube-forzar').onclick = () => subirDatosNube(creds, true);
+        }
+
         async function accionNubeSubir() {
             if (estadoNube.ocupado) return;
             const creds = leerCredencialesNube();
             if (!creds) return;
+            await subirDatosNube(creds, false);
+        }
+
+        async function subirDatosNube(creds, forzar) {
+            if (estadoNube.ocupado) return;
             estadoNube.ocupado = true;
             limpiarClaveNube();
             document.getElementById('modal-nube-acciones').innerHTML = `<button disabled class="obsidian-btn-disabled flex-1 py-2.5 rounded-xl bg-zinc-800 text-zinc-400 text-xs font-semibold">Subiendo datos...</button>`;
@@ -3069,13 +3101,20 @@
                 const data = await enviarANube(creds.url, {
                     accion: 'subirDatos',
                     clave: creds.clave,
-                    datos: datosApp
+                    datos: datosApp,
+                    versionBase: leerVersionNube(),
+                    forzar: forzar
                 });
                 estadoNube.ocupado = false;
+                if (data && data.conflicto) {
+                    mostrarConflictoNube(creds, data);
+                    return;
+                }
                 if (!data || !data.ok) {
                     renderInicioNube(data && data.error ? data.error : 'No se pudieron subir los datos.');
                     return;
                 }
+                guardarVersionNube(data.actualizadoEn);
                 const r = data.resumen || {};
                 mostrarResultadoNube('Datos subidos a Google Drive', `Materias: ${r.materias || 0} · Tareas: ${r.tareas || 0} · Calificaciones: ${r.calificaciones || 0}. Ahora puedes bajarlos en tu otro dispositivo.`);
                 mostrarToast('Datos subidos a Drive');
@@ -3138,6 +3177,7 @@
             datosApp.tareas = Array.isArray(importado.tareas) ? importado.tareas : [];
             datosApp.calificaciones = Array.isArray(importado.calificaciones) ? importado.calificaciones : [];
             guardarDatosLocales();
+            guardarVersionNube(importado.actualizadoEn);
             document.getElementById('semestre-label').innerText = datosApp.semestre;
             actualizarBadgeTareas();
             cambiarPantalla(pantallaActual);
